@@ -20,25 +20,26 @@ class Panel(ScreenPanel):
         self.latest_error = ""
         self.tool_sections = self._tool_sections()
 
-        self.current_tool = Gtk.Label(xalign=0.5)
-        self.filament_state = Gtk.Label(xalign=0.5)
-        self.nozzle_distance = Gtk.Label(xalign=0.5)
-        self.status = Gtk.Label(xalign=0.5)
+        self.current_tool = Gtk.Label(xalign=0.5, hexpand=True)
+        self.filament_state = Gtk.Label(xalign=0.5, hexpand=True)
+        self.nozzle_distance = Gtk.Label(xalign=0.5, hexpand=True)
+        self.status = Gtk.Label(xalign=0.5, hexpand=True)
         self.error_button = self._gtk.Button(
-            "notifications_important", _("View latest error"), "color1", scale=0.6
+            "notifications_important", _("Error"), "color1", scale=0.6
         )
         self.error_button.connect("clicked", self.show_latest_error)
+        self.error_button.set_tooltip_text(_("View latest error"))
         self.error_button.set_no_show_all(True)
         self.error_button.hide()
         self.error_button.set_vexpand(False)
 
-        status_row = Gtk.Grid(column_homogeneous=True, column_spacing=8)
+        status_row = Gtk.Grid(column_spacing=3, hexpand=True)
         status_row.attach(self.current_tool, 0, 0, 1, 1)
         status_row.attach(self.filament_state, 1, 0, 1, 1)
         status_row.attach(self.nozzle_distance, 2, 0, 1, 1)
         status_row.attach(self.status, 3, 0, 1, 1)
 
-        links_row = Gtk.Box(homogeneous=True, spacing=5, vexpand=False)
+        links_row = Gtk.Box(homogeneous=True, spacing=3, vexpand=False)
         extrude_button = self._gtk.Button(
             "extruder", _("Extrude"), "color4", scale=0.6
         )
@@ -49,7 +50,7 @@ class Panel(ScreenPanel):
         fix_state_button.set_vexpand(False)
         self.command_buttons.append(fix_state_button)
         temperature_button = self._gtk.Button(
-            "heat-up", _("Temperature"), "color3", scale=0.6
+            "heat-up", _("Temp"), "color3", scale=0.6
         )
         temperature_button.connect("clicked", self.menu_item_clicked, {"panel": "temperature"})
         temperature_button.set_vexpand(False)
@@ -60,7 +61,7 @@ class Panel(ScreenPanel):
 
         actions_row = Gtk.Grid(
             column_homogeneous=True,
-            column_spacing=5,
+            column_spacing=3,
             hexpand=True,
             vexpand=True,
         )
@@ -88,7 +89,7 @@ class Panel(ScreenPanel):
             ),
             1,
             0,
-            2,
+            1,
             1,
         )
         actions_row.attach(
@@ -99,14 +100,14 @@ class Panel(ScreenPanel):
                 "extrude",
                 "retract",
             ),
-            3,
-            0,
             2,
+            0,
+            1,
             1,
         )
         tx_button = self._gtk.Button("extruder", _("Tx"), "color3")
         tx_button.connect("clicked", self.load_menu, "tx", _("Tx"))
-        actions_row.attach(tx_button, 5, 0, 1, 1)
+        actions_row.attach(tx_button, 3, 0, 1, 1)
 
         self._create_tool_menus()
 
@@ -266,13 +267,29 @@ class Panel(ScreenPanel):
         return group
 
     def open_fix_state_dialog(self, _widget):
-        tool_select = Gtk.ComboBoxText(hexpand=True)
-        tool_select.append("keep", _("Keep current"))
-        tool_select.append("none", _("None"))
+        tool_options = [("keep", _("Keep")), ("none", _("None"))]
         for section in self.tool_sections:
             tool_number = int(section.rsplit(" ", 1)[1])
-            tool_select.append(str(tool_number), f"T{tool_number}")
-        tool_select.set_active_id("keep")
+            tool_options.append((str(tool_number), f"T{tool_number}"))
+
+        toolgrid = Gtk.Grid()
+        tool_buttons = {}
+        selected_tool_button = None
+        for column, (tool_id, label) in enumerate(tool_options):
+            tool_buttons[tool_id] = self._gtk.Button(label=label)
+            tool_buttons[tool_id].set_direction(Gtk.TextDirection.LTR)
+            tool_buttons[tool_id].set_vexpand(False)
+            tool_buttons[tool_id].connect(
+                "clicked", self.change_fix_state_tool, tool_id
+            )
+            style = tool_buttons[tool_id].get_style_context()
+            style.add_class("horizontal_togglebuttons")
+            if tool_id == "keep":
+                style.add_class("horizontal_togglebuttons_active")
+                selected_tool_button = tool_buttons[tool_id]
+            if tool_id == "keep":
+                tool_buttons[tool_id].set_tooltip_text(_("Keep current tool"))
+            toolgrid.attach(tool_buttons[tool_id], column, 0, 1, 1)
 
         load_state = Gtk.CheckButton(label=_("Loaded"))
         load_state.set_inconsistent(True)
@@ -282,42 +299,47 @@ class Panel(ScreenPanel):
         nozzle_distance.set_placeholder_text(_("Keep current"))
         nozzle_distance.set_input_purpose(Gtk.InputPurpose.NUMBER)
 
-        form = Gtk.Grid(
-            column_spacing=10,
-            row_spacing=10,
-            hexpand=True,
-            vexpand=True,
+        toolbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        toolbox.pack_start(Gtk.Label(label=_("Tool")), False, False, 0)
+        toolbox.pack_start(toolgrid, False, False, 0)
+
+        load_state_box = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=6,
         )
-        form.attach(
-            Gtk.Label(label=_("Tool"), halign=Gtk.Align.START),
-            0,
-            0,
-            1,
-            1,
+        load_state_box.add(
+            Gtk.Label(label=_("Load state"), halign=Gtk.Align.START, hexpand=True)
         )
-        form.attach(tool_select, 1, 0, 1, 1)
-        form.attach(
+        load_state_box.add(load_state)
+        load_state_box.add(
+            Gtk.Label(label=_("Mixed means unchanged"), halign=Gtk.Align.START)
+        )
+
+        distance_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        distance_box.pack_start(
             Gtk.Label(
-                label=_("Load state (mixed means unchanged)"),
+                label=_("Last nozzle distance (mm)"),
                 halign=Gtk.Align.START,
             ),
+            False,
+            False,
             0,
-            1,
-            1,
-            1,
         )
-        form.attach(load_state, 1, 1, 1, 1)
-        form.attach(
-            Gtk.Label(label=_("Last nozzle distance (mm)"), halign=Gtk.Align.START),
-            0,
-            2,
-            1,
-            1,
+        distance_box.pack_start(nozzle_distance, False, False, 0)
+
+        form = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=4,
+            hexpand=True,
+            vexpand=False,
         )
-        form.attach(nozzle_distance, 1, 2, 1, 1)
+        form.pack_start(toolbox, False, False, 0)
+        form.pack_start(load_state_box, False, False, 0)
+        form.pack_start(distance_box, False, False, 0)
 
         self.fix_state_fields = {
-            "tool": tool_select,
+            "tool": "keep",
+            "tool_button": selected_tool_button,
             "loaded": load_state,
             "nozzle_distance": nozzle_distance,
         }
@@ -337,6 +359,15 @@ class Panel(ScreenPanel):
             _("Fix MechaSwap State"), buttons, form, self.apply_fix_state
         )
 
+    def change_fix_state_tool(self, button, tool_id):
+        selected_button = self.fix_state_fields["tool_button"]
+        selected_button.get_style_context().remove_class(
+            "horizontal_togglebuttons_active"
+        )
+        button.get_style_context().add_class("horizontal_togglebuttons_active")
+        self.fix_state_fields["tool"] = tool_id
+        self.fix_state_fields["tool_button"] = button
+
     @staticmethod
     def _clear_load_state_inconsistent(checkbutton):
         if checkbutton.get_inconsistent():
@@ -349,7 +380,7 @@ class Panel(ScreenPanel):
 
         fields = self.fix_state_fields
         params = []
-        selected_tool = fields["tool"].get_active_id()
+        selected_tool = fields["tool"]
         if selected_tool == "none":
             params.append("TOOL=-1")
         elif selected_tool not in (None, "keep"):
@@ -422,8 +453,8 @@ class Panel(ScreenPanel):
         if not isinstance(data, dict) or "selected_tool" not in data:
             self.latest_error = ""
             self.set_current_tool("--")
-            self.filament_state.set_text(_("Filament: --"))
-            self.nozzle_distance.set_text(_("Last nozzle distance: --"))
+            self.filament_state.set_text("--")
+            self.nozzle_distance.set_text(_("Nozzle: --"))
             self.set_status(_("Unavailable"), "gray")
             self.error_button.hide()
             return
@@ -432,10 +463,10 @@ class Panel(ScreenPanel):
         tool_label = _("None") if selected_tool is None else f"T{selected_tool}"
         self.set_current_tool(tool_label)
         filament_state = _("Loaded") if data.get("is_extruder_loaded") else _("Unloaded")
-        self.filament_state.set_text(_("Filament: ") + filament_state)
+        self.filament_state.set_text(filament_state)
         distance = data.get("last_nozzle_dist")
         distance_label = "--" if distance is None else f"{distance:.2f} mm"
-        self.nozzle_distance.set_text(_("Last nozzle distance: ") + distance_label)
+        self.nozzle_distance.set_text(_("Nozzle: ") + distance_label)
 
         error = data.get("latest_error") or data.get("last_error") or data.get("error")
         self.latest_error = self._error_message(error)
