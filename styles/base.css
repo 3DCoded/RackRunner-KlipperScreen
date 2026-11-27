@@ -321,6 +321,22 @@ trough {
 .dialog button.horizontal_togglebuttons {
     padding: 0.25em;
     margin-top: 0;
+    border-radius: 0;
+}
+
+.dialog button.horizontal_togglebuttons:first-child {
+    border-top-left-radius: .75em;
+    border-bottom-left-radius: .75em;
+}
+
+.dialog button.horizontal_togglebuttons:last-child {
+    border-top-right-radius: .75em;
+    border-bottom-right-radius: .75em;
+}
+
+.dialog button.horizontal_togglebuttons:active {
+    border-style: solid;
+    margin-top: 0;
 }
 
 .horizontal_togglebuttons_active {
