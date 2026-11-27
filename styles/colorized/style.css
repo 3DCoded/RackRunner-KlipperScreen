@@ -203,6 +203,10 @@ textview .time {
     background-color: @solarized-orange;
 }
 
+.dialog button.horizontal_togglebuttons_active {
+    background-color: @solarized-orange;
+}
+
 .fan_slider {
     color: @solarized-base3;
 }

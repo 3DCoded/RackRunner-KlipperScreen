@@ -203,6 +203,10 @@ textview .time {
     background-color: #545454;
 }
 
+.dialog button.horizontal_togglebuttons_active {
+    background-color: #545454;
+}
+
 .fan_slider {
     color: #e2e2e2;
 }

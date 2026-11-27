@@ -178,6 +178,7 @@ textview .time {
 
 button:active,
 .horizontal_togglebuttons_active,
+.dialog button.horizontal_togglebuttons_active,
 button.active {
     background-color: @active;
 }

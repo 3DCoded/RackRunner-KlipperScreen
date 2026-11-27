@@ -318,6 +318,11 @@ trough {
     margin-top: 1em;
 }
 
+.dialog button.horizontal_togglebuttons {
+    padding: 0.25em;
+    margin-top: 0;
+}
+
 .horizontal_togglebuttons_active {
     background-color: @active;
     font-weight: 600;

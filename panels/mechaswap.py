@@ -278,7 +278,7 @@ class Panel(ScreenPanel):
         for column, (tool_id, label) in enumerate(tool_options):
             tool_buttons[tool_id] = self._gtk.Button(label=label)
             tool_buttons[tool_id].set_direction(Gtk.TextDirection.LTR)
-            tool_buttons[tool_id].set_vexpand(False)
+            # tool_buttons[tool_id].set_vexpand(False)
             tool_buttons[tool_id].connect(
                 "clicked", self.change_fix_state_tool, tool_id
             )
@@ -287,8 +287,6 @@ class Panel(ScreenPanel):
             if tool_id == "keep":
                 style.add_class("horizontal_togglebuttons_active")
                 selected_tool_button = tool_buttons[tool_id]
-            if tool_id == "keep":
-                tool_buttons[tool_id].set_tooltip_text(_("Keep current tool"))
             toolgrid.attach(tool_buttons[tool_id], column, 0, 1, 1)
 
         load_state = Gtk.CheckButton(label=_("Loaded"))
