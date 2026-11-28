@@ -267,10 +267,24 @@ class Panel(ScreenPanel):
         return group
 
     def open_fix_state_dialog(self, _widget):
-        tool_options = [("keep", _("Keep")), ("none", _("None"))]
+        mechaswap_state = self._printer.get_stat("mechaswap")
+        if not isinstance(mechaswap_state, dict):
+            mechaswap_state = {}
+
+        has_selected_tool = "selected_tool" in mechaswap_state
+        selected_tool = mechaswap_state.get("selected_tool")
+        selected_tool_id = None
+        if has_selected_tool:
+            selected_tool_id = "none" if selected_tool is None else str(selected_tool)
+
+        tool_options = [("none", _("None"))]
         for section in self.tool_sections:
             tool_number = int(section.rsplit(" ", 1)[1])
             tool_options.append((str(tool_number), f"T{tool_number}"))
+        if selected_tool_id is not None and all(
+            tool_id != selected_tool_id for tool_id, _ in tool_options
+        ):
+            tool_options.append((selected_tool_id, f"T{selected_tool_id}"))
 
         toolgrid = Gtk.Grid()
         tool_buttons = {}
@@ -284,18 +298,34 @@ class Panel(ScreenPanel):
             )
             style = tool_buttons[tool_id].get_style_context()
             style.add_class("horizontal_togglebuttons")
-            if tool_id == "keep":
+            if tool_id == selected_tool_id:
                 style.add_class("horizontal_togglebuttons_active")
                 selected_tool_button = tool_buttons[tool_id]
             toolgrid.attach(tool_buttons[tool_id], column, 0, 1, 1)
 
-        load_state = Gtk.CheckButton(label=_("Loaded"))
-        load_state.set_inconsistent(True)
-        load_state.connect("toggled", self._clear_load_state_inconsistent)
+        has_loaded_state = "is_extruder_loaded" in mechaswap_state
+        is_loaded = mechaswap_state.get("is_extruder_loaded")
+        load_state_grid = Gtk.Grid()
+        selected_load_button = None
+        for column, (loaded, label) in enumerate(
+            ((True, _("Load")), (False, _("Unload")))
+        ):
+            load_button = self._gtk.Button(label=label)
+            load_button.set_direction(Gtk.TextDirection.LTR)
+            load_button.connect("clicked", self.change_fix_state_loaded, loaded)
+            style = load_button.get_style_context()
+            style.add_class("horizontal_togglebuttons")
+            if has_loaded_state and loaded == is_loaded:
+                style.add_class("horizontal_togglebuttons_active")
+                selected_load_button = load_button
+            load_state_grid.attach(load_button, column, 0, 1, 1)
 
         nozzle_distance = Gtk.Entry(hexpand=True)
         nozzle_distance.set_placeholder_text(_("Keep current"))
         nozzle_distance.set_input_purpose(Gtk.InputPurpose.NUMBER)
+        last_nozzle_distance = mechaswap_state.get("last_nozzle_dist")
+        if last_nozzle_distance is not None:
+            nozzle_distance.set_text(str(last_nozzle_distance))
 
         toolbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         toolbox.pack_start(Gtk.Label(label=_("Tool")), False, False, 0)
@@ -308,10 +338,7 @@ class Panel(ScreenPanel):
         load_state_box.add(
             Gtk.Label(label=_("Load state"), halign=Gtk.Align.START, hexpand=True)
         )
-        load_state_box.add(load_state)
-        load_state_box.add(
-            Gtk.Label(label=_("Mixed means unchanged"), halign=Gtk.Align.START)
-        )
+        load_state_box.add(load_state_grid)
 
         distance_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         distance_box.pack_start(
@@ -336,9 +363,10 @@ class Panel(ScreenPanel):
         form.pack_start(distance_box, False, False, 0)
 
         self.fix_state_fields = {
-            "tool": "keep",
+            "tool": selected_tool_id,
             "tool_button": selected_tool_button,
-            "loaded": load_state,
+            "loaded": is_loaded if has_loaded_state else None,
+            "loaded_button": selected_load_button,
             "nozzle_distance": nozzle_distance,
         }
         buttons = [
@@ -353,26 +381,42 @@ class Panel(ScreenPanel):
                 "style": "dialog-error",
             },
         ]
-        self._gtk.Dialog(
+        self._screen.remove_keyboard()
+        dialog = self._gtk.Dialog(
             _("Fix MechaSwap State"), buttons, form, self.apply_fix_state
+        )
+        dialog_content = dialog.get_content_area()
+        nozzle_distance.connect(
+            "button-press-event", self._screen.show_keyboard, dialog_content
+        )
+        nozzle_distance.connect("touch-event", self._screen.show_keyboard, dialog_content)
+        nozzle_distance.connect(
+            "focus-out-event", self._screen.remove_keyboard, dialog_content
         )
 
     def change_fix_state_tool(self, button, tool_id):
         selected_button = self.fix_state_fields["tool_button"]
-        selected_button.get_style_context().remove_class(
-            "horizontal_togglebuttons_active"
-        )
+        if selected_button is not None:
+            selected_button.get_style_context().remove_class(
+                "horizontal_togglebuttons_active"
+            )
         button.get_style_context().add_class("horizontal_togglebuttons_active")
         self.fix_state_fields["tool"] = tool_id
         self.fix_state_fields["tool_button"] = button
 
-    @staticmethod
-    def _clear_load_state_inconsistent(checkbutton):
-        if checkbutton.get_inconsistent():
-            checkbutton.set_inconsistent(False)
+    def change_fix_state_loaded(self, button, is_loaded):
+        selected_button = self.fix_state_fields["loaded_button"]
+        if selected_button is not None:
+            selected_button.get_style_context().remove_class(
+                "horizontal_togglebuttons_active"
+            )
+        button.get_style_context().add_class("horizontal_togglebuttons_active")
+        self.fix_state_fields["loaded"] = is_loaded
+        self.fix_state_fields["loaded_button"] = button
 
     def apply_fix_state(self, dialog, response_id):
         if response_id != Gtk.ResponseType.APPLY:
+            self._screen.remove_keyboard(box=dialog.get_content_area())
             self._gtk.remove_dialog(dialog)
             return
 
@@ -381,12 +425,12 @@ class Panel(ScreenPanel):
         selected_tool = fields["tool"]
         if selected_tool == "none":
             params.append("TOOL=-1")
-        elif selected_tool not in (None, "keep"):
+        elif selected_tool is not None:
             params.append(f"TOOL={int(selected_tool)}")
 
-        load_state = fields["loaded"]
-        if not load_state.get_inconsistent():
-            params.append("LOADED=1" if load_state.get_active() else "LOADED=0")
+        is_loaded = fields["loaded"]
+        if is_loaded is not None:
+            params.append("LOADED=1" if is_loaded else "LOADED=0")
 
         distance_text = fields["nozzle_distance"].get_text().strip()
         if distance_text:
@@ -404,6 +448,7 @@ class Panel(ScreenPanel):
                 return
             params.append(f"NOZZLE_DIST={distance:g}")
 
+        self._screen.remove_keyboard(box=dialog.get_content_area())
         self._gtk.remove_dialog(dialog)
         command = "MS_SET_STATE"
         if params:
