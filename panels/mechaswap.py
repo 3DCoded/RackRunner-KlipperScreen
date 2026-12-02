@@ -65,46 +65,18 @@ class Panel(ScreenPanel):
             hexpand=True,
             vexpand=True,
         )
-        select_button = self._gtk.Button("toolchanger", _("Select"), "color3")
-        select_button.connect("clicked", self.load_menu, "select", _("Select"))
-        select_group = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL,
-            spacing=3,
-            hexpand=True,
-            vexpand=True,
-        )
-        select_group.add(select_button)
         unselect_button = self._gtk.Button("toolchanger", _("Unselect"), "color2")
         unselect_button.connect("clicked", self.send_gcode, "MS_DESELECT")
-        select_group.add(unselect_button)
         self.command_buttons.append(unselect_button)
-        actions_row.attach(select_group, 0, 0, 1, 1)
-        actions_row.attach(
-            self._create_main_action_group(
-                "Rack",
-                "rack_load",
-                "rack_unload",
-                "arrow-left",
-                "arrow-right",
-            ),
-            1,
-            0,
-            1,
-            1,
-        )
-        actions_row.attach(
-            self._create_main_action_group(
-                "Nozzle",
-                "nozzle_load",
-                "nozzle_unload",
-                "extrude",
-                "retract",
-            ),
-            2,
-            0,
-            1,
-            1,
-        )
+        actions_row.attach(unselect_button, 0, 0, 1, 1)
+        cal_button = self._gtk.Button("settings", _("Calibration"), "color3", scale=0.6)
+        cal_button.connect("clicked", self.load_menu, "calibration", _("Calibration"))
+        cal_button.set_vexpand(False)
+        actions_row.attach(cal_button, 1, 0, 1, 1)
+        stats_button = self._gtk.Button("clock", _("Stats"), "color2", scale=0.6)
+        stats_button.connect("clicked", self.load_menu, "stats", _("Stats"))
+        stats_button.set_vexpand(False)
+        actions_row.attach(stats_button, 2, 0, 1, 1)
         tx_button = self._gtk.Button("extruder", _("Tx"), "color3")
         tx_button.connect("clicked", self.load_menu, "tx", _("Tx"))
         actions_row.attach(tx_button, 3, 0, 1, 1)
@@ -153,55 +125,82 @@ class Panel(ScreenPanel):
         return [section for _, section in sorted(sections)]
 
     def _create_tool_menus(self):
-        grids = {
-            name: Gtk.Grid(
-                row_homogeneous=True,
-                column_homogeneous=True,
-                row_spacing=5,
-                column_spacing=5,
-            )
-            for name in (
-                "select",
-                "rack_load",
-                "rack_unload",
-                "nozzle_load",
-                "nozzle_unload",
-                "tx",
-            )
-        }
-        tx_index = 0
-        for index, section in enumerate(self.tool_sections):
-            tool_number = int(section.rsplit(" ", 1)[1])
-            self._add_menu_button(
-                grids["select"],
-                index,
-                f"{_('Select')} T{tool_number}",
-                "toolchanger",
-                "color3",
-                f"MS_SELECT T={tool_number}",
-            )
-            # Connect these placeholders to the future per-tool rack/nozzle commands.
-            for menu_name in (
-                "rack_load",
-                "rack_unload",
-                "nozzle_load",
-                "nozzle_unload",
-            ):
-                self._add_menu_button(
-                    grids[menu_name],
-                    index,
-                    f"T{tool_number}",
-                    self._tool_action_icon(menu_name),
-                    "color3" if menu_name in ("rack_load", "nozzle_load") else "color2",
-                    tooltip=_("Future command not connected"),
-                )
+        # Calibration grid: custom layout with tall left button and right-side selectors
+        cal_grid = Gtk.Grid(row_spacing=5, column_spacing=5)
 
+        # Initialize estimate state
+        sensor_names = self._get_sensor_names()
+        self.estimate_sensor = sensor_names[0] if sensor_names else None
+        self.estimate_is_load = True
+        self.estimate_sensor_buttons = {}
+        self.estimate_load_buttons = {}
+
+        # Extruder-to-toolhead button: left side, tall (spans 2 rows)
+        ext_th_button = self._gtk.Button(
+            "settings", _("Estimate extruder to toolhead sensor distance"), "color3", scale=0.6
+        )
+        ext_th_button.connect("clicked", self.send_gcode, "MS_ESTIMATE_EXT_TH_SENSOR_DIST")
+        ext_th_button.set_vexpand(True)
+        cal_grid.attach(ext_th_button, 0, 0, 2, 1)
+
+        # Sensor toggle buttons: right top
+        if sensor_names:
+            sensor_grid = Gtk.Grid()
+            for column, sensor_name in enumerate(sensor_names):
+                button = self._gtk.Button(label=self._sensor_label(sensor_name))
+                button.set_direction(Gtk.TextDirection.LTR)
+                button.connect("clicked", self.change_estimate_sensor, sensor_name)
+                style = button.get_style_context()
+                style.add_class("horizontal_togglebuttons")
+                if column == 0:
+                    style.add_class("horizontal_togglebuttons_active")
+                sensor_grid.attach(button, column, 0, 1, 1)
+                self.estimate_sensor_buttons[sensor_name] = button
+            cal_grid.attach(sensor_grid, 0, 1, 1, 1)
+
+        # Load/unload toggle buttons: right bottom
+        load_grid = Gtk.Grid()
+        for column, (is_load, label) in enumerate(
+            ((True, _("Load")), (False, _("Unload")))
+        ):
+            button = self._gtk.Button(label=label)
+            button.set_direction(Gtk.TextDirection.LTR)
+            button.connect("clicked", self.change_estimate_load, is_load)
+            style = button.get_style_context()
+            style.add_class("horizontal_togglebuttons")
+            if column == 0:
+                style.add_class("horizontal_togglebuttons_active")
+            load_grid.attach(button, column, 0, 1, 1)
+            self.estimate_load_buttons[is_load] = button
+        cal_grid.attach(load_grid, 0, 2, 1, 1)
+
+        # Distance-to-sensor button: bottom, full width, taller
+        dist_button = self._gtk.Button(
+            "timer", _("Estimate distance to sensor"), "color2", scale=0.6
+        )
+        dist_button.connect("clicked", self.run_estimate_distance)
+        dist_button.set_vexpand(True)
+        cal_grid.attach(dist_button, 1, 1, 1, 2)
+
+        cal_scroll = self._gtk.ScrolledWindow()
+        cal_scroll.add(cal_grid)
+        self.labels["calibration_menu"] = cal_scroll
+
+        # TX grid (unchanged)
+        tx_grid = Gtk.Grid(
+            column_homogeneous=True,
+            row_spacing=5,
+            column_spacing=5,
+        )
+        tx_index = 0
+        for section in self.tool_sections:
+            tool_number = int(section.rsplit(" ", 1)[1])
             config = self._printer.get_config_section(section)
             if not isinstance(config, dict) or str(
                 config.get("declare_tx", "True")
             ).lower() not in ("false", "0", "no"):
                 self._add_menu_button(
-                    grids["tx"],
+                    tx_grid,
                     tx_index,
                     f"T{tool_number}",
                     "extruder",
@@ -211,60 +210,76 @@ class Panel(ScreenPanel):
                 tx_index += 1
 
         self._add_menu_button(
-            grids["tx"], tx_index, "TNONE", "toolchanger", "color1", "TNONE"
+            tx_grid, tx_index, "TNONE", "toolchanger", "color1", "TNONE"
         )
 
-        if not self.tool_sections:
-            for name in (
-                "select",
-                "rack_load",
-                "rack_unload",
-                "nozzle_load",
-                "nozzle_unload",
-            ):
-                grids[name].attach(
-                    Gtk.Label(label=_("No MechaSwap tools configured")),
-                    0,
-                    0,
-                    2,
-                    1,
-                )
+        tx_scroll = self._gtk.ScrolledWindow()
+        tx_scroll.add(tx_grid)
+        self.labels["tx_menu"] = tx_scroll
 
-        for name, grid in grids.items():
-            scroll = self._gtk.ScrolledWindow()
-            scroll.add(grid)
-            self.labels[f"{name}_menu"] = scroll
+        # Stats viewer: displays total swaps, streak, and averages
+        stats_box = self._create_stats_viewer()
+        stats_scroll = self._gtk.ScrolledWindow()
+        stats_scroll.add(stats_box)
+        self.labels["stats_menu"] = stats_scroll
 
-    @staticmethod
-    def _tool_action_icon(menu_name):
-        return {
-            "rack_load": "arrow-left",
-            "rack_unload": "arrow-right",
-            "nozzle_load": "extrude",
-            "nozzle_unload": "retract",
-        }[menu_name]
+    def _create_stats_viewer(self):
+        """Create a stats viewer panel showing swap timing statistics."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, vexpand=True)
 
-    def _create_main_action_group(
-        self, title, load_menu, unload_menu, load_icon, unload_icon
-    ):
-        group = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL,
-            spacing=3,
-            hexpand=True,
-            vexpand=True,
-        )
-        group.add(Gtk.Label(label=_(title), halign=Gtk.Align.CENTER))
-        load_button = self._gtk.Button(load_icon, _("Load"), "color3", scale=0.6)
-        load_button.connect(
-            "clicked", self.load_menu, load_menu, _(title) + " " + _("Load")
-        )
-        unload_button = self._gtk.Button(unload_icon, _("Unload"), "color2", scale=0.6)
-        unload_button.connect(
-            "clicked", self.load_menu, unload_menu, _(title) + " " + _("Unload")
-        )
-        group.add(load_button)
-        group.add(unload_button)
-        return group
+        # Title
+        title = Gtk.Label(label=_("MechaSwap Swap Statistics"), halign=Gtk.Align.CENTER)
+        title.get_style_context().add_class("panel-title")
+        box.pack_start(title, False, False, 10)
+
+        # Total swaps and streak row
+        stats_row = Gtk.Grid(column_homogeneous=True, column_spacing=10, row_spacing=10)
+        self.stats_labels = {}
+
+        stat_items = [
+            ("total_swaps", _("Total Swaps"), "--"),
+            ("successful_streak", _("Success Streak"), "--"),
+            ("avg_pre_unload", _("Avg Pre-unload"), "--"),
+            ("avg_unload", _("Avg Unload"), "--"),
+            ("avg_load", _("Avg Load"), "--"),
+            ("avg_total", _("Avg Total"), "--"),
+        ]
+
+        for i, (key, label_text, default) in enumerate(stat_items):
+            row = i // 2
+            col = i % 2
+            cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            label = Gtk.Label(label=label_text, halign=Gtk.Align.CENTER)
+            label.get_style_context().add_class("stat-label")
+            value = Gtk.Label(label=default, halign=Gtk.Align.CENTER)
+            value.get_style_context().add_class("stat-value")
+            cell.pack_start(label, False, False, 0)
+            cell.pack_start(value, False, False, 0)
+            stats_row.attach(cell, col, row, 1, 1)
+            self.stats_labels[key] = value
+
+        box.pack_start(stats_row, False, False, 10)
+
+        # Refresh button
+        refresh_btn = self._gtk.Button("refresh", _("Refresh"), "color3", scale=0.8)
+        refresh_btn.connect("clicked", self._refresh_stats)
+        box.pack_start(refresh_btn, False, False, 10)
+
+        return box
+
+    def _refresh_stats(self, widget):
+        """Refresh the stats display from printer status."""
+        data = self._printer.get_stat("mechaswap")
+        if not isinstance(data, dict) or "stats" not in data:
+            return
+        stats = data["stats"]
+        self.stats_labels["total_swaps"].set_text(str(stats.get("total_swaps", 0)))
+        self.stats_labels["successful_streak"].set_text(str(stats.get("successful_streak", 0)))
+        avg = stats.get("averages", {})
+        self.stats_labels["avg_pre_unload"].set_text(f"{avg.get('pre_unload', 0.0):.2f}s")
+        self.stats_labels["avg_unload"].set_text(f"{avg.get('unload', 0.0):.2f}s")
+        self.stats_labels["avg_load"].set_text(f"{avg.get('load', 0.0):.2f}s")
+        self.stats_labels["avg_total"].set_text(f"{avg.get('total', 0.0):.2f}s")
 
     def open_fix_state_dialog(self, _widget):
         mechaswap_state = self._printer.get_stat("mechaswap")
@@ -455,8 +470,40 @@ class Panel(ScreenPanel):
             command += " " + " ".join(params)
         self._screen._ws.api.gcode_script(command)
 
+    def change_estimate_sensor(self, button, sensor_name):
+        selected = self.estimate_sensor_buttons.get(self.estimate_sensor)
+        if selected is not None:
+            selected.get_style_context().remove_class(
+                "horizontal_togglebuttons_active"
+            )
+        button.get_style_context().add_class("horizontal_togglebuttons_active")
+        self.estimate_sensor = sensor_name
+
+    def change_estimate_load(self, button, is_load):
+        selected = self.estimate_load_buttons.get(self.estimate_is_load)
+        if selected is not None:
+            selected.get_style_context().remove_class(
+                "horizontal_togglebuttons_active"
+            )
+        button.get_style_context().add_class("horizontal_togglebuttons_active")
+        self.estimate_is_load = is_load
+
+    def run_estimate_distance(self, widget):
+        if not self.estimate_sensor:
+            self._screen.show_popup_message(
+                _("No MechaSwap sensors configured"), 3
+            )
+            return
+        command = (
+            f"MS_ESTIMATE_DIST_TO_SENSOR "
+            f"SENSOR={self.estimate_sensor} "
+            f"LOAD={1 if self.estimate_is_load else 0}"
+        )
+        self.send_gcode(widget, command)
+
     def _add_menu_button(self, grid, index, label, icon, style, command=None, tooltip=None):
         button = self._gtk.Button(icon, label, style)
+        button.set_vexpand(False)
         if command:
             button.connect("clicked", self.send_gcode, command)
             self.command_buttons.append(button)
@@ -573,6 +620,8 @@ class Panel(ScreenPanel):
         for sensor_name in self.sensor_names:
             self.update_sensor(sensor_name)
         self.set_command_buttons_enabled()
+        if hasattr(self, 'stats_labels') and self.stats_labels:
+            self._refresh_stats(None)
 
     def send_gcode(self, _widget, command):
         self._screen._ws.api.gcode_script(command)

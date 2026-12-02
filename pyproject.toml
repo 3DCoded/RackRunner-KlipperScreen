@@ -1,4 +1,5 @@
 [project]
+version = "0.1.0"
 name = "KlipperScreen"
 description = "GUI for Klipper"
 readme = "README.md"
