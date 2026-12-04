@@ -11,10 +11,10 @@ from ks_includes.screen_panel import ScreenPanel
 
 class Panel(ScreenPanel):
     def __init__(self, screen, title):
-        title = title or _("MechaSwap")
+        title = title or _("RackRunner")
         super().__init__(screen, title)
 
-        self.menu = ["mechaswap_menu"]
+        self.menu = ["rackrunner_menu"]
         self.command_buttons = []
         self.sensor_widgets = {}
         self.latest_error = ""
@@ -66,7 +66,7 @@ class Panel(ScreenPanel):
             vexpand=True,
         )
         unselect_button = self._gtk.Button("toolchanger", _("Unselect"), "color2")
-        unselect_button.connect("clicked", self.send_gcode, "MS_DESELECT")
+        unselect_button.connect("clicked", self.send_gcode, "RR_DESELECT")
         self.command_buttons.append(unselect_button)
         actions_row.attach(unselect_button, 0, 0, 1, 1)
         cal_button = self._gtk.Button("settings", _("Calibration"), "color3", scale=0.6)
@@ -103,14 +103,14 @@ class Panel(ScreenPanel):
                 }
                 self.update_sensor(sensor_name)
         else:
-            self.sensor_row.add(Gtk.Label(label=_("No MechaSwap sensors configured")))
+            self.sensor_row.add(Gtk.Label(label=_("No RackRunner sensors configured")))
 
         grid = Gtk.Grid(row_spacing=6, hexpand=True, vexpand=True)
         grid.attach(status_row, 0, 0, 1, 1)
         grid.attach(links_row, 0, 1, 1, 1)
         grid.attach(actions_row, 0, 2, 1, 1)
         grid.attach(self.sensor_row, 0, 3, 1, 1)
-        self.labels["mechaswap_menu"] = grid
+        self.labels["rackrunner_menu"] = grid
         self.content.add(grid)
 
         self.update_status()
@@ -118,8 +118,8 @@ class Panel(ScreenPanel):
 
     def _tool_sections(self):
         sections = []
-        for section in self._printer.get_config_section_list("mechaswap "):
-            match = re.fullmatch(r"mechaswap\s+(\d+)", section)
+        for section in self._printer.get_config_section_list("rackrunner "):
+            match = re.fullmatch(r"rackrunner\s+(\d+)", section)
             if match:
                 sections.append((int(match.group(1)), section))
         return [section for _, section in sorted(sections)]
@@ -139,7 +139,7 @@ class Panel(ScreenPanel):
         ext_th_button = self._gtk.Button(
             "settings", _("Estimate extruder to toolhead sensor distance"), "color3", scale=0.6
         )
-        ext_th_button.connect("clicked", self.send_gcode, "MS_ESTIMATE_EXT_TH_SENSOR_DIST")
+        ext_th_button.connect("clicked", self.send_gcode, "RR_ESTIMATE_EXT_TH_SENSOR_DIST")
         ext_th_button.set_vexpand(True)
         cal_grid.attach(ext_th_button, 0, 0, 2, 1)
 
@@ -228,7 +228,7 @@ class Panel(ScreenPanel):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, vexpand=True)
 
         # Title
-        title = Gtk.Label(label=_("MechaSwap Swap Statistics"), halign=Gtk.Align.CENTER)
+        title = Gtk.Label(label=_("RackRunner Swap Statistics"), halign=Gtk.Align.CENTER)
         title.get_style_context().add_class("panel-title")
         box.pack_start(title, False, False, 10)
 
@@ -269,7 +269,7 @@ class Panel(ScreenPanel):
 
     def _refresh_stats(self, widget):
         """Refresh the stats display from printer status."""
-        data = self._printer.get_stat("mechaswap")
+        data = self._printer.get_stat("rackrunner")
         if not isinstance(data, dict) or "stats" not in data:
             return
         stats = data["stats"]
@@ -282,12 +282,12 @@ class Panel(ScreenPanel):
         self.stats_labels["avg_total"].set_text(f"{avg.get('total', 0.0):.2f}s")
 
     def open_fix_state_dialog(self, _widget):
-        mechaswap_state = self._printer.get_stat("mechaswap")
-        if not isinstance(mechaswap_state, dict):
-            mechaswap_state = {}
+        rackrunner_state = self._printer.get_stat("rackrunner")
+        if not isinstance(rackrunner_state, dict):
+            rackrunner_state = {}
 
-        has_selected_tool = "selected_tool" in mechaswap_state
-        selected_tool = mechaswap_state.get("selected_tool")
+        has_selected_tool = "selected_tool" in rackrunner_state
+        selected_tool = rackrunner_state.get("selected_tool")
         selected_tool_id = None
         if has_selected_tool:
             selected_tool_id = "none" if selected_tool is None else str(selected_tool)
@@ -318,8 +318,8 @@ class Panel(ScreenPanel):
                 selected_tool_button = tool_buttons[tool_id]
             toolgrid.attach(tool_buttons[tool_id], column, 0, 1, 1)
 
-        has_loaded_state = "is_extruder_loaded" in mechaswap_state
-        is_loaded = mechaswap_state.get("is_extruder_loaded")
+        has_loaded_state = "is_extruder_loaded" in rackrunner_state
+        is_loaded = rackrunner_state.get("is_extruder_loaded")
         load_state_grid = Gtk.Grid()
         selected_load_button = None
         for column, (loaded, label) in enumerate(
@@ -338,7 +338,7 @@ class Panel(ScreenPanel):
         nozzle_distance = Gtk.Entry(hexpand=True)
         nozzle_distance.set_placeholder_text(_("Keep current"))
         nozzle_distance.set_input_purpose(Gtk.InputPurpose.NUMBER)
-        last_nozzle_distance = mechaswap_state.get("last_nozzle_dist")
+        last_nozzle_distance = rackrunner_state.get("last_nozzle_dist")
         if last_nozzle_distance is not None:
             nozzle_distance.set_text(str(last_nozzle_distance))
 
@@ -398,7 +398,7 @@ class Panel(ScreenPanel):
         ]
         self._screen.remove_keyboard()
         dialog = self._gtk.Dialog(
-            _("Fix MechaSwap State"), buttons, form, self.apply_fix_state
+            _("Fix RackRunner State"), buttons, form, self.apply_fix_state
         )
         dialog_content = dialog.get_content_area()
         nozzle_distance.connect(
@@ -465,7 +465,7 @@ class Panel(ScreenPanel):
 
         self._screen.remove_keyboard(box=dialog.get_content_area())
         self._gtk.remove_dialog(dialog)
-        command = "MS_SET_STATE"
+        command = "RR_SET_STATE"
         if params:
             command += " " + " ".join(params)
         self._screen._ws.api.gcode_script(command)
@@ -491,11 +491,11 @@ class Panel(ScreenPanel):
     def run_estimate_distance(self, widget):
         if not self.estimate_sensor:
             self._screen.show_popup_message(
-                _("No MechaSwap sensors configured"), 3
+                _("No RackRunner sensors configured"), 3
             )
             return
         command = (
-            f"MS_ESTIMATE_DIST_TO_SENSOR "
+            f"RR_ESTIMATE_DIST_TO_SENSOR "
             f"SENSOR={self.estimate_sensor} "
             f"LOAD={1 if self.estimate_is_load else 0}"
         )
@@ -514,7 +514,7 @@ class Panel(ScreenPanel):
         grid.attach(button, index % 2, index // 2, 1, 1)
 
     def _get_sensor_names(self):
-        config = self._printer.get_config_section("mechaswap")
+        config = self._printer.get_config_section("rackrunner")
         if not isinstance(config, dict):
             return []
         sensors = self._printer.get_filament_sensors()
@@ -539,7 +539,7 @@ class Panel(ScreenPanel):
         return f"{name.title()} {_('Sensor')}"
 
     def update_status(self):
-        data = self._printer.get_stat("mechaswap")
+        data = self._printer.get_stat("rackrunner")
         if not isinstance(data, dict) or "selected_tool" not in data:
             self.latest_error = ""
             self.set_current_tool("--")
@@ -632,7 +632,7 @@ class Panel(ScreenPanel):
     def process_update(self, action, data):
         if action != "notify_status_update":
             return
-        if "mechaswap" in data:
+        if "rackrunner" in data:
             self.update_status()
         for sensor_name in self.sensor_names:
             if sensor_name in data:

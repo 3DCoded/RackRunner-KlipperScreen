@@ -1,6 +1,6 @@
-# KlipperScreen for MechaSwap
+# KlipperScreen for RackRunner
 
-This is a fork of the original KlipperScreen project that adds support for the [MechaSwap](https://swap.3dcoded.xyz) zero-electronics MMU system. For further instructions, please see the [documentation](https://swap.3dcoded.xyz/klipperscreen)
+This is a fork of the original KlipperScreen project that adds support for the [RackRunner](https://rack.3dcoded.xyz) zero-electronics MMU system. For further instructions, please see the [documentation](https://rack.3dcoded.xyz/klipperscreen)
 
 ---
 
