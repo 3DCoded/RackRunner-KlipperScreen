@@ -39,21 +39,21 @@ class Panel(ScreenPanel):
         status_row.attach(self.nozzle_distance, 2, 0, 1, 1)
         status_row.attach(self.status, 3, 0, 1, 1)
 
-        links_row = Gtk.Box(homogeneous=True, spacing=3, vexpand=False)
+        links_row = Gtk.Box(homogeneous=True, spacing=3, vexpand=True)
         extrude_button = self._gtk.Button(
             "extruder", _("Extrude"), "color4", scale=0.6
         )
         extrude_button.connect("clicked", self.menu_item_clicked, {"panel": "extrude"})
-        extrude_button.set_vexpand(False)
+        extrude_button.set_vexpand(True)
         fix_state_button = self._gtk.Button("settings", _("Fix State"), "color2", scale=0.6)
         fix_state_button.connect("clicked", self.open_fix_state_dialog)
-        fix_state_button.set_vexpand(False)
+        fix_state_button.set_vexpand(True)
         self.command_buttons.append(fix_state_button)
         temperature_button = self._gtk.Button(
             "heat-up", _("Temp"), "color3", scale=0.6
         )
         temperature_button.connect("clicked", self.menu_item_clicked, {"panel": "temperature"})
-        temperature_button.set_vexpand(False)
+        temperature_button.set_vexpand(True)
         links_row.add(extrude_button)
         links_row.add(fix_state_button)
         links_row.add(temperature_button)
@@ -65,21 +65,15 @@ class Panel(ScreenPanel):
             hexpand=True,
             vexpand=True,
         )
-        unselect_button = self._gtk.Button("toolchanger", _("Unselect"), "color2")
-        unselect_button.connect("clicked", self.send_gcode, "RR_DESELECT")
-        self.command_buttons.append(unselect_button)
-        actions_row.attach(unselect_button, 0, 0, 1, 1)
         cal_button = self._gtk.Button("settings", _("Calibration"), "color3", scale=0.6)
         cal_button.connect("clicked", self.load_menu, "calibration", _("Calibration"))
         cal_button.set_vexpand(False)
-        actions_row.attach(cal_button, 1, 0, 1, 1)
+        actions_row.attach(cal_button, 0, 0, 1, 1)
         stats_button = self._gtk.Button("clock", _("Stats"), "color2", scale=0.6)
         stats_button.connect("clicked", self.load_menu, "stats", _("Stats"))
         stats_button.set_vexpand(False)
-        actions_row.attach(stats_button, 2, 0, 1, 1)
-        tx_button = self._gtk.Button("extruder", _("Tx"), "color3")
-        tx_button.connect("clicked", self.load_menu, "tx", _("Tx"))
-        actions_row.attach(tx_button, 3, 0, 1, 1)
+        actions_row.attach(stats_button, 1, 0, 1, 1)
+        self.actions_row = actions_row
 
         self._create_tool_menus()
 
@@ -105,7 +99,7 @@ class Panel(ScreenPanel):
         else:
             self.sensor_row.add(Gtk.Label(label=_("No RackRunner sensors configured")))
 
-        grid = Gtk.Grid(row_spacing=6, hexpand=True, vexpand=True)
+        grid = Gtk.Grid(row_spacing=4, hexpand=True, vexpand=True)
         grid.attach(status_row, 0, 0, 1, 1)
         grid.attach(links_row, 0, 1, 1, 1)
         grid.attach(actions_row, 0, 2, 1, 1)
@@ -186,7 +180,7 @@ class Panel(ScreenPanel):
         cal_scroll.add(cal_grid)
         self.labels["calibration_menu"] = cal_scroll
 
-        # TX grid (unchanged)
+        # TX grid: tool select commands, placed on the main screen
         tx_grid = Gtk.Grid(
             column_homogeneous=True,
             row_spacing=5,
@@ -213,9 +207,7 @@ class Panel(ScreenPanel):
             tx_grid, tx_index, "TNONE", "toolchanger", "color1", "TNONE"
         )
 
-        tx_scroll = self._gtk.ScrolledWindow()
-        tx_scroll.add(tx_grid)
-        self.labels["tx_menu"] = tx_scroll
+        self.actions_row.attach(tx_grid, 2, 0, 1, 1)
 
         # Stats viewer: displays total swaps, streak, and averages
         stats_box = self._create_stats_viewer()
