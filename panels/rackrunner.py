@@ -252,11 +252,6 @@ class Panel(ScreenPanel):
 
         box.pack_start(stats_row, False, False, 10)
 
-        # Refresh button
-        refresh_btn = self._gtk.Button("refresh", _("Refresh"), "color3", scale=0.8)
-        refresh_btn.connect("clicked", self._refresh_stats)
-        box.pack_start(refresh_btn, False, False, 10)
-
         return box
 
     def _refresh_stats(self, widget):
@@ -626,6 +621,8 @@ class Panel(ScreenPanel):
             return
         if "rackrunner" in data:
             self.update_status()
+            if "stats" in data["rackrunner"]:
+                self._refresh_stats(None)
         for sensor_name in self.sensor_names:
             if sensor_name in data:
                 self.update_sensor(sensor_name)
