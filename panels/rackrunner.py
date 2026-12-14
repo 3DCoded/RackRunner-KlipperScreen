@@ -46,7 +46,7 @@ class Panel(ScreenPanel):
         extrude_button.connect("clicked", self.menu_item_clicked, {"panel": "extrude"})
         extrude_button.set_vexpand(True)
         fix_state_button = self._gtk.Button("settings", _("Fix State"), "color2", scale=0.6)
-        fix_state_button.connect("clicked", self.open_fix_state_dialog)
+        fix_state_button.connect("clicked", self.open_fix_state_menu)
         fix_state_button.set_vexpand(True)
         self.command_buttons.append(fix_state_button)
         temperature_button = self._gtk.Button(
@@ -268,7 +268,7 @@ class Panel(ScreenPanel):
         self.stats_labels["avg_load"].set_text(f"{avg.get('load', 0.0):.2f}s")
         self.stats_labels["avg_total"].set_text(f"{avg.get('total', 0.0):.2f}s")
 
-    def open_fix_state_dialog(self, _widget):
+    def open_fix_state_menu(self, _widget):
         rackrunner_state = self._printer.get_stat("rackrunner")
         if not isinstance(rackrunner_state, dict):
             rackrunner_state = {}
@@ -328,6 +328,14 @@ class Panel(ScreenPanel):
         last_nozzle_distance = rackrunner_state.get("last_nozzle_dist")
         if last_nozzle_distance is not None:
             nozzle_distance.set_text(str(last_nozzle_distance))
+        # Like the other entry fields in KlipperScreen (bed_mesh, network,
+        # gcode_macros), let show_keyboard pack the keyboard into the base
+        # panel content. Passing a custom box (the old dialog content area)
+        # orphaned the keyboard: remove_keyboard() defaults to the base
+        # panel everywhere else, so the pad's dismiss key stopped working.
+        nozzle_distance.connect("touch-event", self._screen.show_keyboard)
+        nozzle_distance.connect("button-press-event", self._screen.show_keyboard)
+        nozzle_distance.connect("focus-out-event", self._screen.remove_keyboard)
 
         toolbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         toolbox.pack_start(Gtk.Label(label=_("Tool")), False, False, 0)
@@ -371,30 +379,35 @@ class Panel(ScreenPanel):
             "loaded_button": selected_load_button,
             "nozzle_distance": nozzle_distance,
         }
-        buttons = [
-            {
-                "name": _("Apply"),
-                "response": Gtk.ResponseType.APPLY,
-                "style": "dialog-default",
-            },
-            {
-                "name": _("Cancel"),
-                "response": Gtk.ResponseType.CANCEL,
-                "style": "dialog-error",
-            },
-        ]
+        apply_button = self._gtk.Button(
+            "complete", _("Apply"), "dialog-default", scale=0.6
+        )
+        apply_button.set_size_request(-1, self._gtk.dialog_buttons_height)
+        apply_button.connect("clicked", self.apply_fix_state)
+        cancel_button = self._gtk.Button(
+            "cancel", _("Cancel"), "dialog-error", scale=0.6
+        )
+        cancel_button.set_size_request(-1, self._gtk.dialog_buttons_height)
+        cancel_button.connect("clicked", self.cancel_fix_state)
+        buttons_box = Gtk.Box(homogeneous=True, spacing=3)
+        buttons_box.add(apply_button)
+        buttons_box.add(cancel_button)
+
+        # Show the form as a panel menu (like calibration/stats above)
+        # instead of a modal dialog, so the entry's keyboard behaves like
+        # every other keyboard in KlipperScreen. The action-bar back
+        # button also leaves this menu via unload_menu().
+        fix_state_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=4,
+            hexpand=True,
+            vexpand=True,
+        )
+        fix_state_box.pack_start(form, False, False, 0)
+        fix_state_box.pack_end(buttons_box, False, False, 0)
+        self.labels["fix_state_menu"] = fix_state_box
         self._screen.remove_keyboard()
-        dialog = self._gtk.Dialog(
-            _("Fix RackRunner State"), buttons, form, self.apply_fix_state
-        )
-        dialog_content = dialog.get_content_area()
-        nozzle_distance.connect(
-            "button-press-event", self._screen.show_keyboard, dialog_content
-        )
-        nozzle_distance.connect("touch-event", self._screen.show_keyboard, dialog_content)
-        nozzle_distance.connect(
-            "focus-out-event", self._screen.remove_keyboard, dialog_content
-        )
+        self.load_menu(None, "fix_state", _("Fix RackRunner State"))
 
     def change_fix_state_tool(self, button, tool_id):
         selected_button = self.fix_state_fields["tool_button"]
@@ -416,12 +429,14 @@ class Panel(ScreenPanel):
         self.fix_state_fields["loaded"] = is_loaded
         self.fix_state_fields["loaded_button"] = button
 
-    def apply_fix_state(self, dialog, response_id):
-        if response_id != Gtk.ResponseType.APPLY:
-            self._screen.remove_keyboard(box=dialog.get_content_area())
-            self._gtk.remove_dialog(dialog)
-            return
+    def _close_fix_state_menu(self):
+        self._screen.remove_keyboard()
+        self.unload_menu()
 
+    def cancel_fix_state(self, _widget=None):
+        self._close_fix_state_menu()
+
+    def apply_fix_state(self, _widget=None):
         fields = self.fix_state_fields
         params = []
         selected_tool = fields["tool"]
@@ -450,8 +465,7 @@ class Panel(ScreenPanel):
                 return
             params.append(f"NOZZLE_DIST={distance:g}")
 
-        self._screen.remove_keyboard(box=dialog.get_content_area())
-        self._gtk.remove_dialog(dialog)
+        self._close_fix_state_menu()
         command = "RR_SET_STATE"
         if params:
             command += " " + " ".join(params)
