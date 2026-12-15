@@ -234,6 +234,7 @@ class Panel(ScreenPanel):
             ("avg_pre_unload", _("Avg Pre-unload"), "--"),
             ("avg_unload", _("Avg Unload"), "--"),
             ("avg_load", _("Avg Load"), "--"),
+            ("avg_swap", _("Avg Swap"), "--"),
             ("avg_total", _("Avg Total"), "--"),
         ]
 
@@ -266,6 +267,7 @@ class Panel(ScreenPanel):
         self.stats_labels["avg_pre_unload"].set_text(f"{avg.get('pre_unload', 0.0):.2f}s")
         self.stats_labels["avg_unload"].set_text(f"{avg.get('unload', 0.0):.2f}s")
         self.stats_labels["avg_load"].set_text(f"{avg.get('load', 0.0):.2f}s")
+        self.stats_labels["avg_swap"].set_text(f"{avg.get('swap', 0.0):.2f}s")
         self.stats_labels["avg_total"].set_text(f"{avg.get('total', 0.0):.2f}s")
 
     def open_fix_state_menu(self, _widget):
@@ -333,9 +335,9 @@ class Panel(ScreenPanel):
         # panel content. Passing a custom box (the old dialog content area)
         # orphaned the keyboard: remove_keyboard() defaults to the base
         # panel everywhere else, so the pad's dismiss key stopped working.
-        nozzle_distance.connect("touch-event", self._screen.show_keyboard)
-        nozzle_distance.connect("button-press-event", self._screen.show_keyboard)
-        nozzle_distance.connect("focus-out-event", self._screen.remove_keyboard)
+        nozzle_distance.connect("touch-event", self.show_fix_state_keyboard)
+        nozzle_distance.connect("button-press-event", self.show_fix_state_keyboard)
+        nozzle_distance.connect("focus-out-event", self.hide_fix_state_keyboard)
 
         toolbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         toolbox.pack_start(Gtk.Label(label=_("Tool")), False, False, 0)
@@ -405,9 +407,52 @@ class Panel(ScreenPanel):
         )
         fix_state_box.pack_start(form, False, False, 0)
         fix_state_box.pack_end(buttons_box, False, False, 0)
-        self.labels["fix_state_menu"] = fix_state_box
+        # Wrap the form in a ScrolledWindow (like the network panel's
+        # add-network form and gcode_macros, the other keyboard panels):
+        # show_keyboard() packs the keyboard into the base panel at half
+        # the content height, and this form plus the dialog-height buttons
+        # is taller than the half that remains. A plain box cannot shrink
+        # below that minimum, so the base panel overflowed and the
+        # keyboard's bottom rows were clipped off screen. A scrolled
+        # window can shrink and scroll its content instead.
+        fix_state_scroll = self._gtk.ScrolledWindow()
+        fix_state_scroll.add(fix_state_box)
+        self.fix_state_scroll = fix_state_scroll
+        self.labels["fix_state_menu"] = fix_state_scroll
         self._screen.remove_keyboard()
         self.load_menu(None, "fix_state", _("Fix RackRunner State"))
+
+    def show_fix_state_keyboard(self, entry, event=None):
+        self._screen.show_keyboard(entry, event)
+        # The keyboard takes the bottom half of the base panel, so give
+        # the layout a tick to shrink the scroll viewport, then scroll
+        # the entry into view (mirrors gcode_macros.show_keyboard).
+        GLib.timeout_add(100, self._scroll_fix_state_to_entry, entry)
+
+    def hide_fix_state_keyboard(self, entry=None, event=None):
+        self._screen.remove_keyboard(entry, event)
+        scroll = getattr(self, "fix_state_scroll", None)
+        if scroll is not None:
+            scroll.get_vadjustment().set_value(0)
+
+    def _scroll_fix_state_to_entry(self, entry):
+        scroll = getattr(self, "fix_state_scroll", None)
+        content = scroll.get_child() if scroll is not None else None
+        if content is None:
+            return False
+        coords = entry.translate_coordinates(content, 0, 0)
+        if coords is None:
+            return False
+        adj = scroll.get_vadjustment()
+        page = adj.get_page_size()
+        value = adj.get_value()
+        y = coords[1]
+        height = entry.get_allocation().height
+        if y < value:
+            adj.set_value(y)
+        elif y + height > value + page:
+            adj.set_value(max(0, y + height - page))
+        return False
 
     def change_fix_state_tool(self, button, tool_id):
         selected_button = self.fix_state_fields["tool_button"]
