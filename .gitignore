@@ -12,3 +12,4 @@ venv/
 .venv/
 docs/extra
 put.sh
+run.sh

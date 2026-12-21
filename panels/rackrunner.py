@@ -19,6 +19,11 @@ class Panel(ScreenPanel):
         self.sensor_widgets = {}
         self.latest_error = ""
         self.tool_sections = self._tool_sections()
+        self.tool_buttons = {}
+        self.stats_button = None
+        self.extrude_button = None
+        self.temperature_button = None
+        self.cal_button = None
 
         self.current_tool = Gtk.Label(xalign=0.5, hexpand=True)
         self.filament_state = Gtk.Label(xalign=0.5, hexpand=True)
@@ -45,6 +50,7 @@ class Panel(ScreenPanel):
         )
         extrude_button.connect("clicked", self.menu_item_clicked, {"panel": "extrude"})
         extrude_button.set_vexpand(True)
+        self.extrude_button = extrude_button
         fix_state_button = self._gtk.Button("settings", _("Fix State"), "color2", scale=0.6)
         fix_state_button.connect("clicked", self.open_fix_state_menu)
         fix_state_button.set_vexpand(True)
@@ -54,6 +60,7 @@ class Panel(ScreenPanel):
         )
         temperature_button.connect("clicked", self.menu_item_clicked, {"panel": "temperature"})
         temperature_button.set_vexpand(True)
+        self.temperature_button = temperature_button
         links_row.add(extrude_button)
         links_row.add(fix_state_button)
         links_row.add(temperature_button)
@@ -68,11 +75,13 @@ class Panel(ScreenPanel):
         cal_button = self._gtk.Button("settings", _("Calibration"), "color3", scale=0.6)
         cal_button.connect("clicked", self.load_menu, "calibration", _("Calibration"))
         cal_button.set_vexpand(False)
+        self.cal_button = cal_button
         actions_row.attach(cal_button, 0, 0, 1, 1)
         stats_button = self._gtk.Button("clock", _("Stats"), "color2", scale=0.6)
         stats_button.connect("clicked", self.load_menu, "stats", _("Stats"))
         stats_button.set_vexpand(False)
         actions_row.attach(stats_button, 1, 0, 1, 1)
+        self.stats_button = stats_button
         self.actions_row = actions_row
 
         self._create_tool_menus()
@@ -193,7 +202,7 @@ class Panel(ScreenPanel):
             if not isinstance(config, dict) or str(
                 config.get("declare_tx", "True")
             ).lower() not in ("false", "0", "no"):
-                self._add_menu_button(
+                button = self._add_menu_button(
                     tx_grid,
                     tx_index,
                     f"T{tool_number}",
@@ -201,11 +210,13 @@ class Panel(ScreenPanel):
                     "color3",
                     f"T{tool_number}",
                 )
+                self.tool_buttons[f"T{tool_number}"] = button
                 tx_index += 1
 
-        self._add_menu_button(
+        self.tool_buttons["TNONE"] = self._add_menu_button(
             tx_grid, tx_index, "TNONE", "toolchanger", "color1", "TNONE"
         )
+        tx_index += 1
 
         self.actions_row.attach(tx_grid, 2, 0, 1, 1)
 
@@ -309,20 +320,26 @@ class Panel(ScreenPanel):
 
         has_loaded_state = "is_extruder_loaded" in rackrunner_state
         is_loaded = rackrunner_state.get("is_extruder_loaded")
+        if selected_tool_id == "none":
+            is_loaded = False
+            has_loaded_state = True
         load_state_grid = Gtk.Grid()
         selected_load_button = None
+        loaded_buttons = {}
         for column, (loaded, label) in enumerate(
             ((True, _("Load")), (False, _("Unload")))
         ):
             load_button = self._gtk.Button(label=label)
             load_button.set_direction(Gtk.TextDirection.LTR)
             load_button.connect("clicked", self.change_fix_state_loaded, loaded)
+            load_button.set_sensitive(selected_tool_id != "none")
             style = load_button.get_style_context()
             style.add_class("horizontal_togglebuttons")
             if has_loaded_state and loaded == is_loaded:
                 style.add_class("horizontal_togglebuttons_active")
                 selected_load_button = load_button
             load_state_grid.attach(load_button, column, 0, 1, 1)
+            loaded_buttons[loaded] = load_button
 
         nozzle_distance = Gtk.Entry(hexpand=True)
         nozzle_distance.set_placeholder_text(_("Keep current"))
@@ -379,6 +396,7 @@ class Panel(ScreenPanel):
             "tool_button": selected_tool_button,
             "loaded": is_loaded if has_loaded_state else None,
             "loaded_button": selected_load_button,
+            "loaded_buttons": loaded_buttons,
             "nozzle_distance": nozzle_distance,
         }
         apply_button = self._gtk.Button(
@@ -454,6 +472,28 @@ class Panel(ScreenPanel):
             adj.set_value(max(0, y + height - page))
         return False
 
+    def _set_fix_state_loaded(self, is_loaded):
+        buttons = self.fix_state_fields.get("loaded_buttons") or {}
+        for loaded, load_button in buttons.items():
+            if loaded == is_loaded:
+                load_button.get_style_context().add_class(
+                    "horizontal_togglebuttons_active"
+                )
+            else:
+                load_button.get_style_context().remove_class(
+                    "horizontal_togglebuttons_active"
+                )
+        self.fix_state_fields["loaded"] = is_loaded
+        self.fix_state_fields["loaded_button"] = buttons.get(is_loaded)
+
+    def _sync_fix_state_load_toggle(self):
+        is_none = self.fix_state_fields.get("tool") == "none"
+        buttons = self.fix_state_fields.get("loaded_buttons") or {}
+        for load_button in buttons.values():
+            load_button.set_sensitive(not is_none)
+        if is_none:
+            self._set_fix_state_loaded(False)
+
     def change_fix_state_tool(self, button, tool_id):
         selected_button = self.fix_state_fields["tool_button"]
         if selected_button is not None:
@@ -463,8 +503,11 @@ class Panel(ScreenPanel):
         button.get_style_context().add_class("horizontal_togglebuttons_active")
         self.fix_state_fields["tool"] = tool_id
         self.fix_state_fields["tool_button"] = button
+        self._sync_fix_state_load_toggle()
 
     def change_fix_state_loaded(self, button, is_loaded):
+        if self.fix_state_fields.get("tool") == "none":
+            return
         selected_button = self.fix_state_fields["loaded_button"]
         if selected_button is not None:
             selected_button.get_style_context().remove_class(
@@ -490,9 +533,12 @@ class Panel(ScreenPanel):
         elif selected_tool is not None:
             params.append(f"TOOL={int(selected_tool)}")
 
-        is_loaded = fields["loaded"]
-        if is_loaded is not None:
-            params.append("LOADED=1" if is_loaded else "LOADED=0")
+        if selected_tool == "none":
+            params.append("LOADED=0")
+        else:
+            is_loaded = fields["loaded"]
+            if is_loaded is not None:
+                params.append("LOADED=1" if is_loaded else "LOADED=0")
 
         distance_text = fields["nozzle_distance"].get_text().strip()
         if distance_text:
@@ -558,6 +604,7 @@ class Panel(ScreenPanel):
             if tooltip:
                 button.set_tooltip_text(tooltip)
         grid.attach(button, index % 2, index // 2, 1, 1)
+        return button
 
     def _get_sensor_names(self):
         config = self._printer.get_config_section("rackrunner")
@@ -593,6 +640,7 @@ class Panel(ScreenPanel):
             self.nozzle_distance.set_text(_("Nozzle: --"))
             self.set_status(_("Unavailable"), "gray")
             self.error_button.hide()
+            self._update_tool_buttons(None)
             return
 
         selected_tool = data["selected_tool"]
@@ -612,6 +660,29 @@ class Panel(ScreenPanel):
             self.error_button.show()
         else:
             self.error_button.hide()
+
+        self._update_tool_buttons(selected_tool)
+
+    def _update_tool_buttons(self, selected_tool, during_print=False):
+        """Grey out the button matching the selected tool.
+
+        TNONE is greyed out when no tool is selected.
+        During a print run (state == 'printing' and not 'paused'), all tool
+        buttons are disabled so the user cannot change tools mid-print; the
+        stats viewer remains usable.
+        """
+        printing = self._printer and self._printer.state == "printing" and self._printer.state != "paused"
+        if printing:
+            # During printing, disable every tool button (T0..TN) so the
+            # user cannot switch tools while a job is running. The stats
+            # viewer (not in self.tool_buttons) stays interactive.
+            for label, button in self.tool_buttons.items():
+                button.set_sensitive(False)
+        else:
+            enabled = self._printer.state in ("ready", "paused", "printing")
+            selected_label = "TNONE" if selected_tool is None else f"T{selected_tool}"
+            for label, button in self.tool_buttons.items():
+                button.set_sensitive(enabled and label != selected_label)
 
     def set_current_tool(self, tool_label):
         escaped = GLib.markup_escape_text(tool_label)
@@ -658,8 +729,25 @@ class Panel(ScreenPanel):
 
     def set_command_buttons_enabled(self):
         enabled = self._printer.state in ("ready", "paused", "printing")
-        for button in self.command_buttons:
-            button.set_sensitive(enabled)
+        printing = self._printer and self._printer.state == "printing" and self._printer.state != "paused"
+
+        if printing:
+            # During printing (not paused), disable every button except stats
+            # so the user cannot change tools or run actions mid-print.
+            for button in self.command_buttons:
+                button.set_sensitive(False)
+            for button in (self.extrude_button, self.temperature_button, self.cal_button, self.error_button):
+                if button is not None:
+                    button.set_sensitive(False)
+            # stats_button is deliberately left enabled.
+        else:
+            for button in self.command_buttons:
+                if button in self.tool_buttons.values():
+                    continue
+                button.set_sensitive(enabled)
+            for button in (self.extrude_button, self.temperature_button, self.cal_button, self.error_button):
+                if button is not None:
+                    button.set_sensitive(enabled)
 
     def activate(self):
         self.update_status()
